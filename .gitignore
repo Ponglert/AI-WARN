@@ -61,3 +61,8 @@ yarn-error.log
 
 # Temporary files created by Metro to check the health of the file watcher
 .metro-health-check*
+
+# Project-specific
+readme.txt
+*.bak
+hs_err_pid*.log
