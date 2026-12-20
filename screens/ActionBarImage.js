@@ -1,0 +1,23 @@
+import React from 'react';
+
+import {View, Image} from 'react-native';
+
+const ActionBarImage = () => {
+  return (
+    <View style={{flexDirection: 'row'}}>
+      <Image
+        source={
+            require('../assets/AI_WARN.png') // เดิม: fishbreeding.png (ไม่มีไฟล์)
+        } resizeMode="contain" 
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: 40 / 2,
+          marginLeft: 15,
+        }}
+      />
+    </View>
+  );
+};
+
+export default ActionBarImage;
