@@ -11,21 +11,10 @@ import {
 } from 'react-native-image-picker';
 
 import { AuthContext } from "../context";
-
-const TIMEOUT_DURATION = 12000; // 12 seconds
-
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
-}
+import { apiUpload } from '../services/api';
 
 const SignUp = ({ navigation }) => {
     const [authState,setAuthState] = useContext(AuthContext);
-    const urlapi = Store.UrlAPI() + 'reguser.php';
     const [img_user, setimg_user] = useState(Store.UrlAPIImage() + "aitripimage/user.png");
     const [modal_camera, setmodal_camera] = useState(false);
     
@@ -185,34 +174,28 @@ const SignUp = ({ navigation }) => {
         if(cisinvails){ return;}
         setcloading(true);
 
-        const details = new FormData();
-        details.append('img_user', img_File);
-        details.append('email_user', email_usern);
-        details.append('pass_user', pass_usern);
-        details.append('name_user', name_user);
-        details.append('sex_user', sex_user);
-        details.append('phone_user', phone_user);
-        details.append('birth_user', birth_user);
-        details.append('weight_user', weight_user);
-        details.append('height_user', height_user);
-        details.append('blood_user', blood_user);
-        
-        await fetchWithTimeout( urlapi,{
-            method: 'POST',
-            body: details,
-            headers: {
-                'Content-Type': 'multipart/form-data;',
-            },
-        })
-        .then((response) => response.json())
+        // ข้อมูลทั้งหมดส่งเป็น JSON ในฟิลด์ payload, รูปส่งเป็นไฟล์ (เร็วกว่า base64 ~33%)
+        const details = {
+            email_user: email_usern,
+            pass_user: pass_usern,
+            name_user: name_user,
+            sex_user: sex_user,
+            phone_user: phone_user,
+            birth_user: birth_user,
+            weight_user: weight_user,
+            height_user: height_user,
+            blood_user: blood_user,
+        };
+
+        await apiUpload('reguser.php', details, {img_user: img_File})
         .then((responseData) => {
-          if(responseData.success_msg == "1"){
+          if(responseData.ok){
             setshowalet(false);
             setalet_succ(true);
-          }else if(responseData.success_msg == "0"){
+          }else if(responseData.code === 0){
             setmessage(responseData.message);
             setshowalet(true);
-          }else if(responseData.success_msg == "-1"){
+          }else if(responseData.code === -1){
             setmessage(responseData.message);
             setshowalet(true);
           }
@@ -233,7 +216,7 @@ const SignUp = ({ navigation }) => {
           mediaType: 'photo',
           maxWidth: 600,
           maxHeight: 600,
-          quality: 1,
+          quality: 0.8, // ลดขนาดไฟล์ก่อนอัปโหลด (600x600 คุณภาพ 0.8 แทบไม่ต่างแต่ไฟล์เล็กลงมาก)
           videoQuality: 'low',
           durationLimit: 30, //Video max duration in seconds
           saveToPhotos: true,
@@ -269,7 +252,7 @@ const SignUp = ({ navigation }) => {
           mediaType: 'photo',
           maxWidth: 600,
           maxHeight: 600,
-          quality: 1,
+          quality: 0.8, // ลดขนาดไฟล์ก่อนอัปโหลด (600x600 คุณภาพ 0.8 แทบไม่ต่างแต่ไฟล์เล็กลงมาก)
         };
         launchImageLibrary(options, (response) => {
           if (response.didCancel) {

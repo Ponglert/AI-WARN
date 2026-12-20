@@ -12,21 +12,10 @@ import {
 } from 'react-native-image-picker';
 
 import { AuthContext } from "../context";
-
-const TIMEOUT_DURATION = 12000; // 12 seconds
-
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
-}
+import { apiPost, apiUpload } from '../services/api';
 
 const ProfileEdit = ({ navigation }) => {
     const [authState,setAuthState] = useContext(AuthContext);
-    const urlapi = Store.UrlAPI() + 'edituser.php';
     const [img_user, setimg_user] = useState(Store.UrlAPIImage() + "aitripimage/user.png");
     const [modal_camera, setmodal_camera] = useState(false);
     
@@ -169,27 +158,23 @@ const ProfileEdit = ({ navigation }) => {
         if(cisinvails){ return;}
         setcloading(true);
 
-        const details = new FormData();
-        details.append('img_user', img_File);
-        details.append('name_user', name_user);
-        details.append('sex_user', sex_user);
-        details.append('phone_user', phone_user);
-        details.append('birth_user', birth_user);
-        details.append('weight_user', weight_user);
-        details.append('height_user', height_user);
-        details.append('blood_user', blood_user);
-        details.append('Token_user', authState.Token_user);
-        
-        await fetchWithTimeout( urlapi,{
-            method: 'POST',
-            body: details,
-            headers: {
-                'Content-Type': 'multipart/form-data;',
-            },
-        })
-        .then((response) => response.json())
+        const details = {
+            name_user: name_user,
+            sex_user: sex_user,
+            phone_user: phone_user,
+            birth_user: birth_user,
+            weight_user: weight_user,
+            height_user: height_user,
+            blood_user: blood_user,
+            Token_user: authState.Token_user,
+        };
+
+        // ไม่ได้เปลี่ยนรูป → ส่ง JSON ล้วน (เล็กและเร็วกว่า multipart)
+        await (img_File
+            ? apiUpload('edituser.php', details, {img_user: img_File})
+            : apiPost('edituser.php', details))
         .then((responseData) => {
-          if(responseData.success_msg == "1"){
+          if(responseData.ok){
             setshowalet(false);
             global.name_usern = responseData.data.name_user;
             global.sex_usern = responseData.data.sex_user;
@@ -201,10 +186,10 @@ const ProfileEdit = ({ navigation }) => {
             global.blood_usern = responseData.data.blood_user;
             global.img_usern = Store.UrlAPIImage() + responseData.data.img_user;
             navigation.goBack();
-          }else if(responseData.success_msg == "0"){
+          }else if(responseData.code === 0){
             setmessage(responseData.message);
             setshowalet(true);
-          }else if(responseData.success_msg == "-1"){
+          }else if(responseData.code === -1){
             setmessage(responseData.message);
             setshowalet(true);
           }
@@ -225,7 +210,7 @@ const ProfileEdit = ({ navigation }) => {
           mediaType: 'photo',
           maxWidth: 600,
           maxHeight: 600,
-          quality: 1,
+          quality: 0.8, // ลดขนาดไฟล์ก่อนอัปโหลด (600x600 คุณภาพ 0.8 แทบไม่ต่างแต่ไฟล์เล็กลงมาก)
           videoQuality: 'low',
           durationLimit: 30, //Video max duration in seconds
           saveToPhotos: true,
@@ -261,7 +246,7 @@ const ProfileEdit = ({ navigation }) => {
           mediaType: 'photo',
           maxWidth: 600,
           maxHeight: 600,
-          quality: 1,
+          quality: 0.8, // ลดขนาดไฟล์ก่อนอัปโหลด (600x600 คุณภาพ 0.8 แทบไม่ต่างแต่ไฟล์เล็กลงมาก)
         };
         launchImageLibrary(options, (response) => {
     

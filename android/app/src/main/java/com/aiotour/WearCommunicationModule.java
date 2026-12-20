@@ -86,19 +86,10 @@ public class WearCommunicationModule extends ReactContextBaseJavaModule
   /** Increase the wear counter on every node that is connected to this device. */
   @ReactMethod
   public void sendMessageWear(String message) {
+    // ส่งใน thread แยก แล้วคืนการทำงานทันที
+    // (เดิม Thread.sleep(2000) ตรงนี้ทำให้ native module ตัวอื่นต้องรอ 2 วินาทีทุกครั้งที่ส่ง)
+    // ผลการส่งดูได้จาก log ใน SendToDataLayerThread
     new SendToDataLayerThread(MESSAGE_ITEM_RECEIVED_PATH, message).start();
-    Log.e(TAG_MESSAGE_SENDED, "Connecting watch");
-    try {
-      Thread.sleep(2000);
-      if(mobileDeviceConnected){
-        Log.e(TAG_MESSAGE_SENDED, "Connecting watch");
-      }else{
-        Log.e(TAG_MESSAGE_SENDED, "Connecting watch fail");
-      }
-    }catch (Exception e) {
-      e.printStackTrace();
-    }
-
   }
 
 

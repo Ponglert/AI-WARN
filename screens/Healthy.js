@@ -6,24 +6,12 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import Feather from 'react-native-vector-icons/Feather';
 import call from 'react-native-phone-call';
 import { AuthContext } from "../context";
-
-const TIMEOUT_DURATION = 12000; // 12 seconds
-
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
-}
+import { apiPost } from '../services/api';
 
 const Healthy = ({ navigation }) => {
     
     
     const [authState,setAuthState] = useContext(AuthContext);
-    const urlapi = Store.UrlAPI() + 'gethealth.php';
-    const urlapi3 = Store.UrlAPI() + 'emghealthupdate.php';
     
     const [img_user, setimg_user] = useState(Store.UrlAPIImage() + "aitripimage/user.png");
     const [name_user, setname_user] = useState('');
@@ -114,7 +102,7 @@ const Healthy = ({ navigation }) => {
         settel_place(global.tel_placen); 
         setid_placeNavigate(global.id_placeNavigate);
         setname_placeNavigate(global.name_placeNavigate);
-        settcloading(global.cloading);
+        settcloading(!global.initialLoadDone);
         if(global.Notify_Type == 1){
             setalet_place(true);
             
@@ -130,23 +118,9 @@ const Healthy = ({ navigation }) => {
             'Token_user': authState.Token_user,
         };
         if(details.Token_user != ''){
-            var formBody = [];
-            for (var property in details) {
-            var encodedKey = encodeURIComponent(property);
-            var encodedValue = encodeURIComponent(details[property]);
-            formBody.push(encodedKey + "=" + encodedValue);
-            }
-            formBody = formBody.join("&");
-
-            await fetchWithTimeout( urlapi3,{
-                method: 'POST',
-                headers: {
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
-                body: formBody,
-            }).then((response) => response.json())
+            await apiPost('emghealthupdate.php', details)
             .then((responseData) => {
-                if(responseData.success_msg == "1"){
+                if(responseData.ok){
                     console.log("send Emg OK");
                 }else{
                     console.log("send Emg Fail");

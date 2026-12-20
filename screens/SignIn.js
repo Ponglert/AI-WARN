@@ -7,25 +7,16 @@ import { Box, Text, Heading, VStack, FormControl, Input, Link,
 
 import MaterialIcons  from 'react-native-vector-icons/MaterialIcons';
 import { AuthContext } from "../context";
+import { apiPost } from '../services/api';
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {PERMISSIONS, request, check} from 'react-native-permissions';
 import RNExitApp from 'react-native-exit-app';
 
 
-const TIMEOUT_DURATION = 12000; // 12 seconds
-
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
-}
 
 const SignIn = ({ navigation }) => {
     const [authState,setAuthState] = useContext(AuthContext);
-    const urlapi = Store.UrlAPI() + 'userlogin.php';
     const urlapi2 = Store.UrlAPI() + 'loginpage.php';
     const [email_usern, setemail_usern] = useState("");
     const [pass_usern, setpass_usern] = useState("");
@@ -114,23 +105,10 @@ const SignIn = ({ navigation }) => {
             'pass_user': pass_usern
         };
         
-        var formBody = [];
-        for (var property in details) {
-          var encodedKey = encodeURIComponent(property);
-          var encodedValue = encodeURIComponent(details[property]);
-          formBody.push(encodedKey + "=" + encodedValue);
-        }
-        formBody = formBody.join("&");
 
-        await fetchWithTimeout( urlapi,{
-            method: 'POST',
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            body: formBody,
-        }).then((response) => response.json())
+        await apiPost('userlogin.php', details)
         .then((responseData) => {
-          if(responseData.success_msg == "1"){
+          if(responseData.ok){
             setAuthState({
                 Token_user: responseData.data.Token_user,
                 signedIn: true
@@ -139,10 +117,10 @@ const SignIn = ({ navigation }) => {
             global.signedInall = true;
             AsyncStorage.setItem(Store.AsyncKey(), responseData.data.Token_user);
             setshowalet(false);
-          }else if(responseData.success_msg == "0"){
+          }else if(responseData.code === 0){
             setmessage(responseData.message);
             setshowalet(true);
-          }else if(responseData.success_msg == "-1"){
+          }else if(responseData.code === -1){
             setmessage(responseData.message);
             setshowalet(true);
           }

@@ -7,21 +7,10 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import moment from 'moment';
     
 import { AuthContext } from "../context";
-
-const TIMEOUT_DURATION = 12000; // 12 seconds
-
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
-}
+import { apiPost, fetchJson } from '../services/api';
 
 const PlaceDetail = ({navigation, route}) => {
     const [authState,setAuthState] = useContext(AuthContext);
-    const urlapi = Store.UrlAPI() + 'getdetailplace.php';
     const urlweather = Store.WeatherAPI();
     const weathertoken = 'Bearer ' + Store.WeatherToken();
     var id_place = route.params.id_place;
@@ -51,51 +40,18 @@ const PlaceDetail = ({navigation, route}) => {
             'Token_user': authState.Token_user,
         };
         if(details.Token_user != ''){
-            let formBody = [];
-            for (let property in details) {
-                let encodedKey = encodeURIComponent(property);
-                let encodedValue = encodeURIComponent(details[property]);
-                formBody.push(encodedKey + "=" + encodedValue);
-            }
-            formBody = formBody.join("&");
-            
             try{
-                const response = await fetchWithTimeout(urlapi,{
-                    method: 'POST',
-                    headers: {
-                        "Content-Type": "application/x-www-form-urlencoded",
-                    },
-                    body: formBody,
-                });
-                const responseData = await response.json();
-                if(responseData.success_msg == "1"){
+                const responseData = await apiPost('getdetailplace.php', details);
+                if(responseData.ok){
                     //console.log(responseData.data);
                     let place = responseData.data;
                     let timages = [];
                     
-                    if(place.img_place1 != ''){
-                        timages.push(Store.UrlAPIImage() + place.img_place1);
-                    }
-                    if(place.img_place2 != ''){
-                        timages.push(Store.UrlAPIImage() + place.img_place2);
-                    }
-                    if(place.img_place3 != ''){
-                        timages.push(Store.UrlAPIImage() + place.img_place3);
-                    }
-                    if(place.img_place4 != ''){
-                        timages.push(Store.UrlAPIImage() + place.img_place4);
-                    }
-                    if(place.img_place5 != ''){
-                        timages.push(Store.UrlAPIImage() + place.img_place5);
-                    }
-                    if(place.img_place6 != ''){
-                        timages.push(Store.UrlAPIImage() + place.img_place6);
-                    }
-                    if(place.img_place7 != ''){
-                        timages.push(Store.UrlAPIImage() + place.img_place7);
-                    }
-                    if(place.img_place8 != ''){
-                        timages.push(Store.UrlAPIImage() + place.img_place8);
+                    for (let n = 1; n <= 8; n++) {
+                        const img = place['img_place' + n];
+                        if (img) {
+                            timages.push(Store.UrlAPIImage() + img);
+                        }
                     }
                     setImages(timages);
                     setname_place(place.name_place);
@@ -127,12 +83,12 @@ const PlaceDetail = ({navigation, route}) => {
         'date=' + cdate.toString() + '&' +
         'hour=' + ctime.toString() + '&' +
         'duration=6';
-        fetchWithTimeout( weatherapi,{
+        fetchJson(weatherapi, {
             method: 'GET',
             headers: {
                 "authorization": weathertoken,
             },
-        }).then((response) => response.json())
+        })
         .then((responseData) => {
             //console.log(JSON.stringify(responseData.WeatherForecasts[0]));
             let datajson = responseData.WeatherForecasts[0].forecasts;
@@ -141,8 +97,8 @@ const PlaceDetail = ({navigation, route}) => {
             let theatindexzone = [];
 
             datajson.forEach((datajson) => {
-                let tc = parseFloat(JSON.stringify(datajson.data.tc));
-                let rh = parseFloat(JSON.stringify(datajson.data.rh));
+                let tc = parseFloat(datajson.data.tc);
+                let rh = parseFloat(datajson.data.rh);
 
                 let tf = (1.8*tc) + 32.0;
                 let tempHeat_Indexn =  -42.379 + (2.04901523*tf) + (10.14333127*rh) 

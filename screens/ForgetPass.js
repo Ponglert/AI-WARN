@@ -5,21 +5,10 @@ import { Box, Text, VStack, FormControl, Input, Button, ScrollView, Center,
     NativeBaseProvider } from "native-base";
 
 import { AuthContext } from "../context";
-
-const TIMEOUT_DURATION = 12000; // 12 seconds
-
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
-}
+import { apiPost } from '../services/api';
 
 const ForgetPass = ({ navigation }) => {
     const [authState,setAuthState] = useContext(AuthContext);
-    const urlapi = Store.UrlAPI() + 'forgetuserpass.php';
 
     const [email_usern, setemail_usern] = useState("");
     
@@ -52,30 +41,15 @@ const ForgetPass = ({ navigation }) => {
             'email_user': email_usern,
         };
         if(details.email_user != ''){
-            let formBody = [];
-            for (let property in details) {
-                let encodedKey = encodeURIComponent(property);
-                let encodedValue = encodeURIComponent(details[property]);
-                formBody.push(encodedKey + "=" + encodedValue);
-            }
-            formBody = formBody.join("&");
-
-            await fetchWithTimeout( urlapi,{
-                method: 'POST',
-                headers: {
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
-                body: formBody,
-            })
-            .then((response) => response.json())
+            await apiPost('forgetuserpass.php', details)
             .then((responseData) => {
-            if(responseData.success_msg == "1"){
+            if(responseData.ok){
                 setalet_succ(true);
                 setshowalet(false);
-            }else if(responseData.success_msg == "0"){
+            }else if(responseData.code === 0){
                 setmessage(responseData.message);
                 setshowalet(true);
-            }else if(responseData.success_msg == "-1"){
+            }else if(responseData.code === -1){
                 setmessage(responseData.message);
                 setshowalet(true);
             }

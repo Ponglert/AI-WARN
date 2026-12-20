@@ -5,21 +5,10 @@ import { Box, FlatList, HStack, VStack,Image,Input,
 import Ionicons from 'react-native-vector-icons/Ionicons';
     
 import { AuthContext } from "../context";
-
-const TIMEOUT_DURATION = 12000; // 12 seconds
-
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
-}
+import { apiPost } from '../services/api';
 
 const PlaceList = ({ navigation }) => {
     const [authState,setAuthState] = useContext(AuthContext);
-    const urlapi = Store.UrlAPI() + 'getnameplace.php';
     const [list_place, setlist_place] = useState([]);
     const [name_place, setname_place] = useState('');
     const [id_placeType, setid_placeType] = useState('3');
@@ -44,23 +33,10 @@ const PlaceList = ({ navigation }) => {
             'Token_user': authState.Token_user,
         };
         if(details.Token_user != ''){
-            let formBody = [];
-            for (let property in details) {
-                let encodedKey = encodeURIComponent(property);
-                let encodedValue = encodeURIComponent(details[property]);
-                formBody.push(encodedKey + "=" + encodedValue);
-            }
-            formBody = formBody.join("&");
   
-            fetchWithTimeout( urlapi,{
-                method: 'POST',
-                headers: {
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
-                body: formBody,
-            }).then((response) => response.json())
+            apiPost('getnameplace.php', details)
             .then((responseData) => {
-                if(responseData.success_msg == "1"){
+                if(responseData.ok){
                     //console.log(responseData.data);
                     let datajson = sortAsc(responseData.data,"dis");
                     setlist_place(datajson);

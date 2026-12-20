@@ -45,16 +45,70 @@ import ForgetPass from './screens/ForgetPass';
 import Aboutapp from './screens/Aboutapp';
 import ActionBarImage from './screens/ActionBarImage';
 
-const TIMEOUT_DURATION = 12000; // 12 seconds
+import { apiPost, fetchJson } from './services/api';
 
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
+// กันยิง request ซ้อนกันตอนเน็ตช้า (background task ทำงานทุก 1 วินาที)
+let healthRequestPending = false;
+let userRequestPending = false;
+// cache สภาพอากาศ: ข้อมูลกรมอุตุฯ เป็นรายชั่วโมง ไม่ต้องดึงใหม่ทุกนาที
+let weatherCacheKey = '';
+// โหลดข้อมูลครั้งแรกของ background task (รันครั้งเดียวหลังล็อกอิน)
+let initialLoadRunning = false;
+let initialLoadRetryAt = 0;
+const toStr = (v: any) => (v === null || v === undefined ? '' : String(v));
+
+// ส่งข้อความไปนาฬิกา Wear OS — มีเฉพาะบน Android (บน iOS ไม่มี native module นี้)
+const sendToWear = (message: string) => {
+  if (Platform.OS !== 'android' || !NativeModules.AndroidWearCommunication) {
+    return;
+  }
+  NativeModules.AndroidWearCommunication.sendMessageWear(String(message ?? ''));
+};
+
+// ค่าเริ่มต้นของตัวแปร global — ตั้ง "ครั้งเดียว" ตอนโหลดไฟล์
+// (เดิมอยู่ในตัว App() ทำให้ทุกครั้งที่ App re-render ค่าเช่น Token_userall/signedInall ถูกรีเซ็ตเป็นค่าว่าง)
+function initGlobals() {
+  global.hrcount = 0;
+  global.initialLoadDone = false; // true = โหลดข้อมูลครั้งแรกเสร็จแล้ว (หน้า Healthy ใช้ปิดหน้าต่าง Loading)
+  global.signedInall = false;
+  global.Token_userall = '';
+  global.name_usern = '';
+  global.sex_usern = '';
+  global.age_usern = 0;
+  global.email_usern = '';
+  global.phone_usern = '';
+  global.birth_usern = '';
+  global.weight_usern = 0;
+  global.height_usern = 0;
+  global.blood_usern = '';
+  global.img_usern = Store.UrlAPIImage() + "aitripimage/user.png";
+  global.heartrate_usern = 0.0;
+  global.heartrate_usern_old = 0.0;
+  global.hrvn = 0.0;
+  global.health_detectn = '';
+  global.health_zonen = '';
+  global.stepCount_usern = 0;
+  global.calories_usern = 0.0;
+  global.lat_user = 0.0;
+  global.Lng_user = 0.0;
+  global.emg_usern = 0;
+  global.confident_detectn = 0;
+  global.id_placen = '';
+  global.name_placen = '';
+  global.tel_placen = '';
+  global.id_placeNavigate = '';
+  global.name_placeNavigate = '';
+  global.temp_localn = 0.0;
+  global.hum_localn = 0.0;
+  global.Heat_Indexn = 0.0;
+  global.Heat_Index_zonen = '';
+  global.GeoAddress_usern = '';
+  global.Notify_Type = 0;
+  global.sleepmoden = false;
+  global.alet_emgn = false;
+  global.bt_count_emgn = 0;
 }
+initGlobals();
 
 
 Sound.setCategory('Playback');
@@ -211,50 +265,7 @@ export default function App() {
   const app_REC_WEARABLE = "APP_REC_WEARABLE";
   const urlweather = Store.WeatherAPI();
   const weathertoken = 'Bearer ' + Store.WeatherToken();
-  const urlapi = Store.UrlAPI() + 'gethealth.php';
-  const urlapi2 = Store.UrlAPI() + 'healthupdate.php';
-  const urlapi3 = Store.UrlAPI() + 'emghealthupdate.php';
-  const urlapi4 = Store.UrlAPI() + 'diagnosisplace.php';
   Geocoder.init(Store.GoogleAPI()); // use a valid API key
-  global.hrcount = 0;
-  global.cloading = true;
-  global.signedInall = false;
-  global.Token_userall = '';
-  global.name_usern = '';
-  global.sex_usern = '';
-  global.age_usern = 0;
-  global.email_usern = '';
-  global.phone_usern = '';
-  global.birth_usern = '';
-  global.weight_usern = 0;
-  global.height_usern = 0;
-  global.blood_usern = '';
-  global.img_usern = Store.UrlAPIImage() + "aitripimage/user.png";
-  global.heartrate_usern = 0.0;
-  global.heartrate_usern_old = 0.0;
-  global.hrvn = 0.0;
-  global.health_detectn = '';
-  global.health_zonen = '';
-  global.stepCount_usern = 0;
-  global.calories_usern = 0.0;
-  global.lat_user = 0.0;
-  global.Lng_user = 0.0;
-  global.emg_usern = 0;
-  global.confident_detectn = 0;
-  global.id_placen = '';
-  global.name_placen = '';
-  global.tel_placen = '';
-  global.id_placeNavigate = '';
-  global.name_placeNavigate = '';
-  global.temp_localn = 0.0;
-  global.hum_localn = 0.0;
-  global.Heat_Indexn = 0.0;
-  global.Heat_Index_zonen = '';
-  global.GeoAddress_usern = '';
-  global.Notify_Type = 0;
-  global.sleepmoden = false;
-  global.alet_emgn = false;
-  global.bt_count_emgn = 0;
  
   const [isLoading, setIsLoading] = useState(true);
   const [authState,setAuthState] = useState(
@@ -265,7 +276,7 @@ export default function App() {
   );
 
   const usergetlatlngGeocoder = (lat: Geocoder.fromParams,lon: Geocoder.fromParams) => {
-    Geocoder.from(lat, lon)
+    return Geocoder.from(lat, lon)
     .then(json => {
         let addressComponent = json.results[0].address_components[1].long_name + 
         " " + json.results[0].address_components[2].long_name + 
@@ -276,56 +287,61 @@ export default function App() {
     .catch(error => console.warn(error));
   };
 
-  const getLocation = () => {
-    Geolocation.getCurrentPosition(
-        position => {
-          if(position){
-            global.lat_user = position.coords.latitude;
-            global.Lng_user = position.coords.longitude;
-            if(global.cloading){
-              usergetlatlngGeocoder(position.coords.latitude,position.coords.longitude); //ดึงข้อมูลที่อยู่
-              usergethealth();
+  // คืนค่า Promise<boolean>: true = ได้พิกัดแล้ว (ใช้รอพิกัดในการโหลดครั้งแรก)
+  const getLocation = (): Promise<boolean> => {
+    return new Promise((resolve) => {
+      Geolocation.getCurrentPosition(
+          position => {
+            if(position){
+              global.lat_user = position.coords.latitude;
+              global.Lng_user = position.coords.longitude;
+              console.log('BG get location OK: ' + global.lat_user.toString() + ',' + global.Lng_user.toString());
+              resolve(true);
+            }else{
+              resolve(false);
             }
-            console.log('BG get location OK: ' + global.lat_user.toString() + ',' + global.Lng_user.toString());
-          }
-        },
-        error => {
-          console.log(error.code, error.message);
-        },
-        {enableHighAccuracy: true, timeout: 15000, maximumAge: 10000},
-    );
+          },
+          error => {
+            console.log(error.code, error.message);
+            resolve(false);
+          },
+          {enableHighAccuracy: true, timeout: 15000, maximumAge: 10000},
+      );
+    });
   };
 
   const getWeather = () => {
     if(global.lat_user == 0.0 && global.Lng_user == 0.0){
-      return;
+      return Promise.resolve();
     }
     let cdate = moment().format('YYYY-MM-DD');
     let ctime = Number(moment().format('HH'));
+    // ชั่วโมงเดิม + ตำแหน่งเดิม (ทศนิยม 2 ตำแหน่ง ≈ 1 กม.) → ใช้ค่าเดิม ไม่ต้องเรียก API
+    const cacheKey = cdate + '_' + ctime + '_' +
+      global.lat_user.toFixed(2) + '_' + global.Lng_user.toFixed(2);
+    if (cacheKey === weatherCacheKey && global.temp_localn > 0) {
+      return Promise.resolve();
+    }
     let weatherapi = urlweather + 'lat=' + global.lat_user.toString() + '&' +
     'lon=' + global.Lng_user.toString() + '&' +
     'fields=tc,rh&' +
     'date=' + cdate.toString() + '&' +
     'hour=' + ctime.toString() + '&' +
     'duration=1';
-    fetchWithTimeout( weatherapi,{
+    return fetchJson(weatherapi, {
         method: 'GET',
         headers: {
             "authorization": weathertoken,
         },
-    }).then((response) => response.json())
-    .then((responseData) => {
-        //console.log(JSON.stringify(responseData.WeatherForecasts[0]));
-        let tc = JSON.stringify(responseData.WeatherForecasts[0].forecasts[0].data.tc);
-        let rh = JSON.stringify(responseData.WeatherForecasts[0].forecasts[0].data.rh);
-        global.temp_localn = parseFloat(tc);
-        global.hum_localn = parseFloat(rh);
-        console.log("BG get Weather: " + tc + "," + rh);
     })
-    .catch((error) => console.error(error))
-    .finally(() => {
-        //console.log("get Weather finally Weather");
-    });
+    .then((responseData) => {
+        const w = responseData.WeatherForecasts[0].forecasts[0].data;
+        global.temp_localn = parseFloat(w.tc);
+        global.hum_localn = parseFloat(w.rh);
+        weatherCacheKey = cacheKey;
+        console.log("BG get Weather: " + w.tc + "," + w.rh);
+    })
+    .catch((error) => console.warn('BG get Weather fail', error.message));
   };
 
   const userdiagnosishealth = () => {
@@ -454,8 +470,6 @@ export default function App() {
         }
 
         wbgt = (-0.0034 * global.Heat_Indexn*global.Heat_Indexn) + (0.96*global.Heat_Indexn) - 34;
-        
-        global.Heat_Indexn = 104.00;
 
         console.log("Heat Index: " + global.Heat_Indexn.toString());
         console.log("WBGT: " + wbgt.toString());
@@ -568,32 +582,25 @@ export default function App() {
         'calories_user':global.calories_usern,
     };
 
+    const isDiagnosis = global.hrcount == Store.diagnosisTime() && update_diagnosis;
+    // ถ้า request รอบก่อนยังไม่กลับมา ข้ามรอบนี้ (ยกเว้นผลวินิจฉัยที่ต้องแจ้งเตือน)
+    if (healthRequestPending && !isDiagnosis) {
+        console.log("BG send user data skipped (previous request pending)");
+        return;
+    }
+
     if(details.latLng_user != '' && details.Token_user != ''){
-        let formBody = [];
-        for (let property in details) {
-          let encodedKey = encodeURIComponent(property);
-          let encodedValue = encodeURIComponent(details[property]);
-          formBody.push(encodedKey + "=" + encodedValue);
-        }
-        formBody = formBody.join("&");
-        if(global.hrcount == Store.diagnosisTime() && update_diagnosis){
-            fetchWithTimeout( urlapi4,{
-                method: 'POST',
-                headers: {
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
-                body: formBody,
-            })
-            .then((response) => response.json())
+        healthRequestPending = true;
+        if(isDiagnosis){
+            apiPost('diagnosisplace.php', details)
             .then((responseData) => {
-                //console.log(responseData);
-                if(responseData.success_msg == "1"){
+                if(responseData.ok){
                     console.log("BG diagnosis send user data OK");
                     if(global.Notify_Type == 1){
-                      global.id_placen = responseData.data.id_place;
+                      global.id_placen = toStr(responseData.data.id_place);
                       global.name_placen = responseData.data.name_place;
                       global.tel_placen = responseData.data.tel_place;
-                      global.id_placeNavigate = responseData.data.id_placeNavigate;
+                      global.id_placeNavigate = toStr(responseData.data.id_placeNavigate);
                       global.name_placeNavigate = responseData.data.name_placeNavigate;
                       handleNotification("Health alert", global.health_detectn, 
                       "Do you have " + global.health_detectn + "? " +
@@ -601,7 +608,7 @@ export default function App() {
                       global.name_placeNavigate + "?");
                       playPause();
                     }else if(global.Notify_Type == 2){
-                      global.id_placen = responseData.data.id_place;
+                      global.id_placen = toStr(responseData.data.id_place);
                       global.name_placen = responseData.data.name_place;
                       global.tel_placen = responseData.data.tel_place;
                       handleNotification("Health alert",global.health_detectn
@@ -617,315 +624,146 @@ export default function App() {
                     console.log("BG diagnosis send user data Fail");
                 }
             })
-            .catch((error) => console.error(error))
+            .catch((error) => console.warn("BG diagnosis send fail", error.message))
             .finally(() => {
-                //console.log("diagnosis send user data Finally");
+                healthRequestPending = false;
             });
         }else{
-            fetchWithTimeout( urlapi2,{
-                method: 'POST',
-                headers: {
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
-                body: formBody,
-            })
-            .then((response) => response.json())
+            apiPost('healthupdate.php', details)
             .then((responseData) => {
-                //console.log(responseData);
-                if(responseData.success_msg == "1"){
+                if(responseData.ok){
                     console.log("BG send user data OK");
-                    global.id_placen = responseData.data.id_place;
+                    global.id_placen = toStr(responseData.data.id_place);
                     global.name_placen = responseData.data.name_place;
                     global.tel_placen = responseData.data.tel_place;
                 }else{
                     console.log("BG send user data Fail");
                 }
             })
-            .catch((error) => console.error(error))
+            .catch((error) => console.warn("BG send user data fail", error.message))
             .finally(() => {
-                //console.log("send user data Finally");
+                healthRequestPending = false;
             });
         }
     }
   };
 
-  const usergethealth = () => {
-    let details = {
-        'Token_user': global.Token_userall,
-    };
-    if(details.Token_user != ''){
-        let formBody = [];
-        for (let property in details) {
-          let encodedKey = encodeURIComponent(property);
-          let encodedValue = encodeURIComponent(details[property]);
-          formBody.push(encodedKey + "=" + encodedValue);
-        }
-        formBody = formBody.join("&");
-
-        fetchWithTimeout( urlapi,{
-            method: 'POST',
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            body: formBody,
-        }).then((response) => response.json())
-        .then((responseData) => {
-            if(responseData.success_msg == "1"){
-                global.name_usern = responseData.data.name_user;
-                global.sex_usern = responseData.data.sex_user;
-                global.age_usern = Number(responseData.data.age_user);
-                global.email_usern =responseData.data.email_user;
-                global.phone_usern =responseData.data.phone_user;
-                global.birth_usern =responseData.data.birth_user;
-                global.weight_usern = Number(responseData.data.weight_user);
-                global.height_usern = Number(responseData.data.height_user);
-                global.blood_usern = responseData.data.blood_user;
-                if(responseData.data.img_user != ''){
-                  global.img_usern = Store.UrlAPIImage() + responseData.data.img_user;
-                }
-                global.health_detectn = responseData.data.health_detect;
-                global.emg_usern = Number(responseData.data.emg_user);
-                global.id_placen = responseData.data.id_place;
-                console.log("BG get user data OK");
-                if(global.cloading){
-                  getWeather();
-                }
-                NativeModules.AndroidWearCommunication.sendMessageWear(global.name_usern);
-            }else{
-                console.log("BG get user data Fail");
-            }
-        })
-        .catch((error) => console.error(error))
-        .finally(() => {
-            //console.log("get user data Finally");
-            if(global.cloading){
-              global.cloading = false;
-            }
-        });
+  // คืนค่า Promise<boolean>: true = ดึงข้อมูลผู้ใช้สำเร็จ
+  const usergethealth = (): Promise<boolean> => {
+    if (global.Token_userall == '' || userRequestPending) {
+        return Promise.resolve(false);
     }
+    userRequestPending = true;
+    return apiPost('gethealth.php', {Token_user: global.Token_userall})
+    .then((responseData) => {
+        if(responseData.ok){
+            const u = responseData.data;
+            global.name_usern = u.name_user;
+            global.sex_usern = u.sex_user;
+            global.age_usern = Number(u.age_user);
+            global.email_usern = u.email_user;
+            global.phone_usern = u.phone_user;
+            global.birth_usern = u.birth_user;
+            global.weight_usern = Number(u.weight_user);
+            global.height_usern = Number(u.height_user);
+            global.blood_usern = u.blood_user;
+            if(u.img_user){
+              global.img_usern = Store.UrlAPIImage() + u.img_user;
+            }
+            global.health_detectn = u.health_detect;
+            global.emg_usern = Number(u.emg_user);
+            global.id_placen = toStr(u.id_place);
+            console.log("BG get user data OK");
+            return true;
+        }
+        console.log("BG get user data Fail");
+        return false;
+    })
+    .catch((error) => {
+        console.warn("BG get user data fail", error.message);
+        return false;
+    })
+    .finally(() => {
+        userRequestPending = false;
+    });
   };
 
   const userupdateemg = (emg: any) => {
-    let details = {
-        'emg_user': emg,
-        'Token_user': global.Token_userall,
-    };
-    if(details.Token_user != ''){
-        let formBody = [];
-        for (let property in details) {
-          let encodedKey = encodeURIComponent(property);
-          let encodedValue = encodeURIComponent(details[property]);
-          formBody.push(encodedKey + "=" + encodedValue);
-        }
-        formBody = formBody.join("&");
+    if(global.Token_userall == ''){
+        return;
+    }
+    apiPost('emghealthupdate.php', {emg_user: emg, Token_user: global.Token_userall})
+    .then((responseData) => {
+        console.log(responseData.ok ? "BG send Emg OK" : "BG send Emg Fail");
+    })
+    .catch((error) => console.warn("BG send Emg fail", error.message));
+  };
 
-        fetchWithTimeout( urlapi3,{
-            method: 'POST',
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            body: formBody,
-        }).then((response) => response.json())
-        .then((responseData) => {
-            if(responseData.success_msg == "1"){
-                console.log("BG send Emg OK");
-            }else{
-                console.log("BG send Emg Fail");
-            }
-        })
-        .catch((error) => console.error(error))
-        .finally(() => {
-            //console.log("get user data Finally");
-        });
+  const setSignedOut = () => {
+    setAuthState({ Token_user: '', signedIn: false });
+    global.Token_userall = '';
+    global.signedInall = false;
+  };
+
+  // ตรวจ token ที่บันทึกไว้กับ server (รวมโค้ด iOS/Android ที่ซ้ำกันไว้ที่เดียว)
+  const verifySavedToken = async () => {
+    const state = await NetInfo.fetch();
+    if(!state.isConnected){
+      setSignedOut();
+      return;
+    }
+    const value = await AsyncStorage.getItem(Store.AsyncKey());
+    if(value == null){
+      setSignedOut();
+      return;
+    }
+    try {
+      const responseData = await apiPost('gethealth.php', {Token_user: value});
+      if(responseData.ok){
+        console.log("get Token user data OK");
+        setAuthState({ Token_user: value, signedIn: true });
+        global.Token_userall = value;
+        global.signedInall = true;
+      }else{
+        console.log("get Token user data Fail");
+        setSignedOut();
+      }
+    } catch (error) {
+      console.warn("get Token user data fail", error.message);
+      setSignedOut();
     }
   };
 
   const Permission_Check = async () => {
-      const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
       try {
-        await sleep(2000);
+        let granted = false;
         if (Platform.OS === 'ios') {
-          await requestMultiple([PERMISSIONS.IOS.LOCATION_ALWAYS,PERMISSIONS.IOS.CAMERA,
-            PERMISSIONS.IOS.PHOTO_LIBRARY,PERMISSIONS.IOS.PHOTO_LIBRARY_ADD_ONLY])
-            .then((result) => {
-            if(result[PERMISSIONS.IOS.LOCATION_ALWAYS] == 'granted' 
-            && result[PERMISSIONS.IOS.CAMERA] == 'granted' 
-            && (result[PERMISSIONS.IOS.PHOTO_LIBRARY] == 'granted' || result[PERMISSIONS.IOS.PHOTO_LIBRARY] == 'unavailable') 
-            && result[PERMISSIONS.IOS.PHOTO_LIBRARY_ADD_ONLY] == 'granted'
-            ){
-              NetInfo.fetch().then(state => {
-                if(state.isConnected){
-                  AsyncStorage.getItem(Store.AsyncKey()).then(
-                    (value) =>{
-                      if(value != null){
-
-                        let details = {
-                          'Token_user': value,
-                        };
-                        let formBody = [];
-                        for (let property in details) {
-                          let encodedKey = encodeURIComponent(property);
-                          let encodedValue = encodeURIComponent(details[property]);
-                          formBody.push(encodedKey + "=" + encodedValue);
-                        }
-                        formBody = formBody.join("&");
-                
-                        fetchWithTimeout( urlapi,{
-                            method: 'POST',
-                            headers: {
-                                "Content-Type": "application/x-www-form-urlencoded",
-                            },
-                            body: formBody,
-                        }).then((response) => response.json())
-                        .then((responseData) => {
-                            if(responseData.success_msg == "1"){
-                                console.log("get Token user data OK");
-                                setAuthState({
-                                  Token_user: value,
-                                  signedIn: true
-                                });
-                                global.Token_userall = value;
-                                global.signedInall = true;
-                            }else{
-                                console.log("get Token user data Fail");
-                                setAuthState({
-                                  Token_user: '',
-                                  signedIn: false
-                                });
-                                global.Token_userall = '';
-                                global.signedInall = false;
-                            }
-                        })
-                        .catch((error) => {
-                          console.error(error);
-                          setAuthState({
-                            Token_user: '',
-                            signedIn: false
-                          });
-                          global.Token_userall = '';
-                          global.signedInall = false;
-                        })
-                        .finally(() => {
-                            //console.log("get Token user data Finally");
-                        });
-                        
-                      }else{
-                        setAuthState({
-                          Token_user: '',
-                          signedIn: false
-                        });
-                        global.Token_userall = '';
-                        global.signedInall = false;
-                      }
-                    }
-                  );
-                }else{
-                  setAuthState({
-                    Token_user: '',
-                    signedIn: false
-                  });
-                  global.Token_userall = '';
-                  global.signedInall = false;
-                }
-              });
-            }else{
-              RNExitApp.exitApp();
-            }
-          });
-          
+          const result = await requestMultiple([PERMISSIONS.IOS.LOCATION_ALWAYS,PERMISSIONS.IOS.CAMERA,
+            PERMISSIONS.IOS.PHOTO_LIBRARY,PERMISSIONS.IOS.PHOTO_LIBRARY_ADD_ONLY]);
+          granted = result[PERMISSIONS.IOS.LOCATION_ALWAYS] == 'granted'
+            && result[PERMISSIONS.IOS.CAMERA] == 'granted'
+            && (result[PERMISSIONS.IOS.PHOTO_LIBRARY] == 'granted' || result[PERMISSIONS.IOS.PHOTO_LIBRARY] == 'unavailable')
+            && result[PERMISSIONS.IOS.PHOTO_LIBRARY_ADD_ONLY] == 'granted';
         }else if (Platform.OS === 'android') {
-          await requestMultiple([PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION,
+          const result = await requestMultiple([PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION,
             PERMISSIONS.ANDROID.ACCESS_COARSE_LOCATION,
             PERMISSIONS.ANDROID.CAMERA,PERMISSIONS.ANDROID.READ_MEDIA_IMAGES,
-            PERMISSIONS.ANDROID.CAMERA,PERMISSIONS.ANDROID.POST_NOTIFICATIONS,
-            PERMISSIONS.ANDROID.READ_EXTERNAL_STORAGE,PERMISSIONS.ANDROID.WRITE_EXTERNAL_STORAGE])
-            .then((result) => {
-                if(result[PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION] == 'granted' 
-                && result[PERMISSIONS.ANDROID.ACCESS_COARSE_LOCATION] == 'granted' 
-                && result[PERMISSIONS.ANDROID.CAMERA] == 'granted'  
-                && (result[PERMISSIONS.ANDROID.READ_MEDIA_IMAGES] == 'granted' || result[PERMISSIONS.ANDROID.READ_MEDIA_IMAGES] == 'unavailable') 
-                ){
-                  NetInfo.fetch().then(state => {
-                    if(state.isConnected){
-                      AsyncStorage.getItem(Store.AsyncKey()).then(
-                        (value) =>{
-                          if(value != null){
-
-                            let details = {
-                              'Token_user': value,
-                            };
-                            let formBody = [];
-                            for (let property in details) {
-                              let encodedKey = encodeURIComponent(property);
-                              let encodedValue = encodeURIComponent(details[property]);
-                              formBody.push(encodedKey + "=" + encodedValue);
-                            }
-                            formBody = formBody.join("&");
-                    
-                            fetchWithTimeout( urlapi,{
-                                method: 'POST',
-                                headers: {
-                                    "Content-Type": "application/x-www-form-urlencoded",
-                                },
-                                body: formBody,
-                            }).then((response) => response.json())
-                            .then((responseData) => {
-                                if(responseData.success_msg == "1"){
-                                    console.log("get Token user data OK");
-                                    setAuthState({
-                                      Token_user: value,
-                                      signedIn: true
-                                    });
-                                    global.Token_userall = value;
-                                    global.signedInall = true;
-                                }else{
-                                    console.log("get Token user data Fail");
-                                    setAuthState({
-                                      Token_user: '',
-                                      signedIn: false
-                                    });
-                                    global.Token_userall = '';
-                                    global.signedInall = false;
-                                }
-                            })
-                            .catch((error) => {
-                              console.error(error);
-                              setAuthState({
-                                Token_user: '',
-                                signedIn: false
-                              });
-                              global.Token_userall = '';
-                              global.signedInall = false;
-                            })
-                            .finally(() => {
-                                //console.log("get Token user data Finally");
-                            });
-
-                          }else{
-                            setAuthState({
-                              Token_user: '',
-                              signedIn: false
-                            });
-                            global.Token_userall = '';
-                            global.signedInall = false;
-                          }
-                        }
-                      );
-                    }else{
-                      setAuthState({
-                        Token_user: '',
-                        signedIn: false
-                      });
-                      global.Token_userall = '';
-                      global.signedInall = false;
-                    }
-                  });
-                }else{
-                  RNExitApp.exitApp();
-                }
-              });
+            PERMISSIONS.ANDROID.POST_NOTIFICATIONS,
+            PERMISSIONS.ANDROID.READ_EXTERNAL_STORAGE,PERMISSIONS.ANDROID.WRITE_EXTERNAL_STORAGE]);
+          granted = result[PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION] == 'granted'
+            && result[PERMISSIONS.ANDROID.ACCESS_COARSE_LOCATION] == 'granted'
+            && result[PERMISSIONS.ANDROID.CAMERA] == 'granted'
+            && (result[PERMISSIONS.ANDROID.READ_MEDIA_IMAGES] == 'granted' || result[PERMISSIONS.ANDROID.READ_MEDIA_IMAGES] == 'unavailable');
         }
-        
+        if(!granted){
+          RNExitApp.exitApp();
+          return;
+        }
+        // รอผลตรวจ token ให้เสร็จก่อนปิด Splash (เดิมปิดก่อน ทำให้เห็นหน้า Sign in แวบหนึ่ง)
+        await verifySavedToken();
+      } catch (error) {
+        console.warn('Permission_Check fail', error);
+        setSignedOut();
       } finally {
         setIsLoading(false);
       }
@@ -995,11 +833,51 @@ export default function App() {
     },
     actions: '["Exit"]'
   };
+  /**
+   * โหลดข้อมูลครั้งแรก (รันครั้งเดียวหลังล็อกอิน) แล้วค่อยเข้ารอบตาม frameCounter
+   *  - getLocation() กับ usergethealth() เริ่มพร้อมกันทันที
+   *  - getWeather() + usergetlatlngGeocoder() เริ่มพร้อมกันทันทีที่ได้พิกัด
+   *    (สองฟังก์ชันนี้ต้องใช้ lat/lng ถ้ายิงก่อนได้พิกัดจะได้ค่า 0,0)
+   *  - sendMessageWear() ส่งทันทีที่ได้ชื่อผู้ใช้จาก usergethealth()
+   *  - ถ้าดึงข้อมูลผู้ใช้ไม่สำเร็จ จะลองใหม่ทุก 5 วินาที
+   */
+  const runInitialLoad = async () => {
+    initialLoadRunning = true;
+    console.log('BG Start All Data Loading (first run)');
+    global.heartrate_usern_old = global.heartrate_usern;
+    let userOk = false;
+    try {
+      const locationTask = getLocation().then((hasLocation) => {
+        if (!hasLocation) {
+          return;
+        }
+        return Promise.allSettled([
+          getWeather(),
+          usergetlatlngGeocoder(global.lat_user, global.Lng_user),
+        ]);
+      });
+      const userTask = usergethealth().then((ok) => {
+        if (ok) {
+          sendToWear(global.name_usern);
+        }
+        return ok;
+      });
+      [userOk] = await Promise.all([userTask, locationTask]);
+    } catch (error) {
+      console.warn('BG first load fail', error);
+    } finally {
+      initialLoadRunning = false;
+      global.initialLoadDone = userOk;   // true → ปิดหน้าต่าง Loading ในหน้า Healthy
+      initialLoadRetryAt = userOk ? 0 : Date.now() + 5000;
+      frameCounter = 0;          // เริ่มนับรอบ frameCounter ใหม่หลังโหลดครั้งแรกเสร็จ
+      console.log('BG first load ' + (userOk ? 'done' : 'fail, retry in 5 s'));
+    }
+  };
+
   const veryIntensiveTask= async taskDataArguments => {
     const { delay } = taskDataArguments;
     await new Promise(async (resolve) => {
         for (let i = 0; BackgroundJob.isRunning(); i++) {  
-          frameCounter = frameCounter + 1;
           if(global.alet_emgn && global.bt_count_emgn > 0){
             global.bt_count_emgn = global.bt_count_emgn - 1;
           }else if(global.alet_emgn && global.bt_count_emgn <= 0){
@@ -1008,27 +886,35 @@ export default function App() {
             global.Notify_Type = 0;
             global.alet_emgn = false;
           }
-          if(frameCounter % 5 == 0){
-            if(global.signedInall && global.cloading){
-              global.heartrate_usern_old = global.heartrate_usern;
-              getLocation();
-              console.log('BG Start All Data Loading');
+
+          if(!global.signedInall){
+            // ออกจากระบบ → รอบหน้าที่ล็อกอินจะโหลดครั้งแรกใหม่
+            global.initialLoadDone = false;
+            frameCounter = 0;
+          }else if(!global.initialLoadDone){
+            // ยังไม่ได้โหลดครั้งแรก → รันทุกฟังก์ชันพร้อมกัน 1 ครั้ง (ยังไม่เข้ารอบ frameCounter)
+            if(!initialLoadRunning && Date.now() >= initialLoadRetryAt){
+              runInitialLoad();
             }
-          }
-          if(frameCounter % 15 == 0){
-            global.signedInall && userdiagnosishealth(); //อัพเดทข้อมูลวินิจฉัย
-            if(global.signedInall && !global.cloading){
-              NativeModules.AndroidWearCommunication.sendMessageWear(global.name_usern);
+          }else{
+            frameCounter = frameCounter + 1;
+            if(frameCounter % 15 == 0){
+              global.signedInall && getLocation(); //ดึงข้อมูล GPS
             }
-          }
-          if(frameCounter % 60 == 0){
-            global.signedInall && getLocation(); //ดึงข้อมูล GPS
-            global.signedInall && getWeather(); //ดึงข้อมูลอากาศ
-          }
-          if(frameCounter >= 120){ // 120 วินาที
-            global.signedInall && usergetlatlngGeocoder(global.lat_user,global.Lng_user); //ดึงข้อมูลที่อยู่
-            global.signedInall && usergethealth(); //ดึงข้อมูลจากฐานข้อมูล
-            frameCounter = 0;      
+            if(frameCounter % 30 == 0){
+              if(global.signedInall){
+                sendToWear(global.name_usern);
+              }
+              global.signedInall && userdiagnosishealth(); //อัพเดทข้อมูลวินิจฉัย
+            }
+            if(frameCounter % 120 == 0){
+              global.signedInall && getWeather(); //ดึงข้อมูลอากาศ
+            }
+            if(frameCounter >= 180){ // 180 วินาที
+              global.signedInall && usergetlatlngGeocoder(global.lat_user,global.Lng_user); //ดึงข้อมูลที่อยู่
+              global.signedInall && usergethealth(); //ดึงข้อมูลจากฐานข้อมูล
+              frameCounter = 0;      
+            }
           }
           await sleep(delay);    
         }                     

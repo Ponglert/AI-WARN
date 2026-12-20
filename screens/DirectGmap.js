@@ -6,22 +6,11 @@ import Geolocation from 'react-native-geolocation-service';
 import Geocoder from 'react-native-geocoding';
     
 import { AuthContext } from "../context";
-
-const TIMEOUT_DURATION = 12000; // 12 seconds
-
-function fetchWithTimeout(url, options) {
-  return Promise.race([
-    fetch(url, options),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Timeout')), TIMEOUT_DURATION)
-    ),
-  ]);
-}
+import { apiPost } from '../services/api';
 
 const DirectGmap = ({route}) => {
     Geocoder.init(Store.GoogleAPI()); // use a valid API key
     const [authState,setAuthState] = useContext(AuthContext);
-    const urlapi = Store.UrlAPI() + 'getidplace.php';
     var id_place;
     const [region, setregion] = useState({
       latitude: 15.244500568278967,
@@ -42,23 +31,9 @@ const DirectGmap = ({route}) => {
           'Token_user': authState.Token_user,
       };
       if(details.Token_user != ''){
-          var formBody = [];
-          for (var property in details) {
-          var encodedKey = encodeURIComponent(property);
-          var encodedValue = encodeURIComponent(details[property]);
-          formBody.push(encodedKey + "=" + encodedValue);
-          }
-          formBody = formBody.join("&");
-
-          fetchWithTimeout( urlapi,{
-              method: 'POST',
-              headers: {
-                  "Content-Type": "application/x-www-form-urlencoded",
-              },
-              body: formBody,
-          }).then((response) => response.json())
+          apiPost('getidplace.php', details)
           .then((responseData) => {
-              if(responseData.success_msg == "1"){
+              if(responseData.ok){
                 let places = responseData.data;
                 setlist_place(places);
                 places.forEach((place) => {
