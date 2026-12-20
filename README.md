@@ -64,14 +64,19 @@ AIOTour/
 git clone https://github.com/Ponglert/AI-WARN.git
 cd AI-WARN
 
-# 2. ติดตั้งไลบรารี
-npm install
+# 2. ติดตั้งไลบรารี (ตามเวอร์ชันใน package-lock.json)
+npm ci
 
 # 3. รันบน Android (เปิด Emulator หรือเสียบมือถือไว้ก่อน)
 npm run android
 ```
 
 ถ้า Metro ไม่เปิดเอง ให้เปิดอีกหน้าต่างแล้วสั่ง `npm start`
+
+> **ใช้ `npm ci` ไม่ใช่ `npm install`**
+> `npm ci` จะติดตั้งไลบรารีตรงตามเวอร์ชันที่ล็อกไว้ใน `package-lock.json` ทุกตัว ส่วน `npm install` อาจอัปเดตไลบรารีเป็นเวอร์ชันใหม่กว่า ซึ่งมักใช้กับ React Native 0.71 ไม่ได้และทำให้ build ล้มเหลว
+> - `npm ci` จะลบโฟลเดอร์ `node_modules` เดิมทิ้งแล้วติดตั้งใหม่ทั้งหมด
+> - ถ้าต้องการเพิ่มหรืออัปเดตไลบรารีจริง ๆ ให้ใช้ `npm install <ชื่อไลบรารี>` แล้ว commit ทั้ง `package.json` และ `package-lock.json` ขึ้นไปด้วย
 
 ---
 
@@ -159,6 +164,7 @@ Backend **ไม่ได้อยู่ใน repository นี้** ต้อ�
 |---|---|
 | `minSdkVersion 21 cannot be smaller than version 23 declared in library play-services-location` | ต้องล็อกเวอร์ชัน `googlePlayServicesVersion = "21.0.1"` ใน `android/build.gradle` (โปรเจกต์นี้แก้ไว้แล้ว) ห้ามใช้ `"+"` |
 | `Unable to resolve module ../assets/xxx.png` | ตรวจว่ามีไฟล์รูปนั้นใน `assets/` จริง แล้วสั่ง `npm start -- --reset-cache` |
+| `npm ci` ฟ้องว่า `package.json` กับ `package-lock.json` ไม่ตรงกัน | มีคนแก้ `package.json` โดยไม่ได้อัปเดต lockfile ให้สั่ง `npm install` หนึ่งครั้งเพื่อสร้าง lockfile ใหม่ แล้ว commit ทั้งสองไฟล์ |
 | Build ค้างหรือ error แปลก ๆ หลังเปลี่ยนเวอร์ชันไลบรารี | `cd android && gradlew clean` แล้ว build ใหม่ |
 | แผนที่ขึ้นเป็นสีเทา | ตรวจ Google Maps API Key และเปิดใช้ Maps SDK for Android แล้ว |
 | แอปเชื่อมต่อ API ไม่ได้ | ตรวจ `UrlAPI()` ใน `GBvalue.js` และว่าเซิร์ฟเวอร์ PHP เปิดอยู่ (แอปตั้ง `usesCleartextTraffic="true"` ไว้เพื่อให้ใช้ `http://` ได้) |
