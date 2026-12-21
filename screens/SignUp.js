@@ -281,10 +281,11 @@ const SignUp = ({ navigation }) => {
     };
 
     const handleCheckEmail = () => {
-        let re = /\S+@\S+\.\S+/;
-        let regex = /^[\+]?[(]?[0-9]{3}[)]?[-\s\.]?[0-9]{3}[-\s\.]?[0-9]{4,6}$/im;
+        // สมัครสมาชิกต้องเป็นอีเมลจริงเท่านั้น (ระบบต้องส่งอีเมลยืนยันไปให้)
+        // เดิมยอมให้กรอกเบอร์โทรได้ ทำให้ส่งอีเมลยืนยันไม่ได้
+        let re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     
-        if (re.test(email_usern) || regex.test(email_usern)) {
+        if (re.test(email_usern.trim())) {
             //e-mail ถูกต้อง
             return true;
         } else {

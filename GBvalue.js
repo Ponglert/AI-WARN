@@ -8,7 +8,7 @@ module.Store = {
       return 'http://aitrip.ponglert.cs.ubru.ac.th/';
     },
     GoogleAPI() {
-      return 'AIzaSyAZ8BK8Cf2G4woPJCunRVgmcbEhWRHls7Q';
+      return 'AIzaSyCYIUM2-58I4R7E6EgnN4deXVaonsP7B3E';
     },
     AsyncKey() {
       return 'Token_user';
